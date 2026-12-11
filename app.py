@@ -63,7 +63,8 @@ with st.sidebar:
     else:
         api_key = raw_input
 
-    model_name = st.text_input("Gemini Model", value="gemini-2.5-flash")
+        model_name = st.text_input("Gemini Model", value="gemini-3.5-flash-lite").strip()
+        
 
 tab1, tab2, tab3, tab4 = st.tabs([
     "1. SDTM Edit Checks",
