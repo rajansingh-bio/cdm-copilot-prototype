@@ -1,4 +1,3 @@
-import hmac
 import re
 from pathlib import Path
 import streamlit as st
@@ -7,6 +6,7 @@ from google import genai
 from checks import run_edit_checks
 from sae_reconcile import get_synthetic_sae_data, run_sae_reconciliation
 from rbqm_kri import get_synthetic_kri_data, evaluate_site_kris
+from uat_runner import run_uat_suite
 
 st.set_page_config(page_title="Non-GxP CDM Co-Pilot", layout="wide")
 
@@ -60,14 +60,13 @@ with st.sidebar:
         st.caption("Gemini API key loaded and ready.")
 
     model_name = st.text_input("Gemini Model", value="gemini-3.5-flash-lite").strip()
-    
-        
 
-tab1, tab2, tab3, tab4 = st.tabs([
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "1. SDTM Edit Checks",
     "2. AI Query Drafter",
     "3. SAE Reconciliation",
     "4. RBQM Site KRIs",
+    "5. UAT Execution Log",
 ])
 
 # --- TAB 1: DETERMINISTIC ENGINE + HUMAN REVIEW ---
@@ -187,7 +186,7 @@ with tab2:
 
     if st.button("Draft Non-Leading Query"):
         if not api_key:
-            st.warning("Please enter a Gemini API key or Owner PIN in the left sidebar to run the AI drafter.")
+            st.warning("Please enter a Gemini API key in the left sidebar to run the AI drafter.")
         elif not discrepancy_input.strip():
             st.warning("Please enter a discrepancy description first.")
         else:
@@ -303,4 +302,30 @@ with tab4:
             file_name="rbqm_site_kri_report.csv",
             mime="text/csv",
         )
-        
+
+# --- TAB 5: AUTOMATED UAT EXECUTION LOG ---
+with tab5:
+    st.subheader("Edit-Check User Acceptance Testing (UAT) Verification")
+    st.caption(
+        "Executes deterministic Trigger and Clean test scenarios against checks.py to verify rule logic "
+        "(Non-GxP portfolio demonstration)."
+    )
+
+    uat_df = run_uat_suite()
+    passed_count = int((uat_df["UAT_Status"] == "PASS").sum())
+    total_count = len(uat_df)
+
+    if passed_count == total_count:
+        st.success(f"UAT Suite Passed: {passed_count}/{total_count} test cases verified (1 Clean, 6 Trigger).")
+    else:
+        st.error(f"UAT Suite Alert: {passed_count}/{total_count} test cases passed. Review failed cases below.")
+
+    st.dataframe(uat_df, use_container_width=True)
+
+    st.download_button(
+        label="Download UAT Execution Log (CSV)",
+        data=uat_df.to_csv(index=False).encode("utf-8"),
+        file_name="uat_execution_log.csv",
+        mime="text/csv",
+    )
+    
