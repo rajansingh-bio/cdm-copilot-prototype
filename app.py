@@ -1,3 +1,4 @@
+import hmac
 import re
 from pathlib import Path
 import streamlit as st
@@ -40,14 +41,28 @@ def contains_basic_pii(df: pd.DataFrame) -> bool:
     return False
 
 
-# Sidebar Configuration
+# Sidebar Configuration (Supports BYOK or Owner PIN via st.secrets)
 with st.sidebar:
     st.header("Settings")
-    api_key = st.text_input(
-        "Optional: Gemini API Key (for Tab 2 AI Drafter)",
+    raw_input = st.text_input(
+        "Gemini API Key or Owner PIN (for Tab 2)",
         type="password",
-        help="Required only if you use Tab 2 (AI Non-Leading Query Drafter). Never stored permanently.",
-    )
+        help="Enter your own Gemini API key, or enter the owner PIN if authorized.",
+    ).strip()
+
+    try:
+        owner_pin = str(st.secrets.get("OWNER_PIN", "")).strip()
+        secret_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+    except Exception:
+        owner_pin = ""
+        secret_key = ""
+
+    if raw_input and owner_pin and hmac.compare_digest(raw_input, owner_pin):
+        api_key = secret_key
+        st.caption("Owner PIN verified.")
+    else:
+        api_key = raw_input
+
     model_name = st.text_input("Gemini Model", value="gemini-2.5-flash")
 
 tab1, tab2, tab3, tab4 = st.tabs([
@@ -174,7 +189,7 @@ with tab2:
 
     if st.button("Draft Non-Leading Query"):
         if not api_key:
-            st.warning("Please enter a Gemini API key in the left sidebar to run the AI drafter.")
+            st.warning("Please enter a Gemini API key or Owner PIN in the left sidebar to run the AI drafter.")
         elif not discrepancy_input.strip():
             st.warning("Please enter a discrepancy description first.")
         else:
