@@ -2,6 +2,9 @@ from typing import Tuple
 import pandas as pd
 
 
+RECON_COLUMNS = ["Recon_ID", "USUBJID", "AETERM", "Discrepancy_Type", "Details", "Action_Note"]
+
+
 def get_synthetic_sae_data() -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Returns built-in synthetic EDC SAE and Safety Database extracts for demo/testing."""
     edc_sae = pd.DataFrame({
@@ -30,8 +33,10 @@ def run_sae_reconciliation(edc_df: pd.DataFrame, safety_df: pd.DataFrame) -> pd.
     edc = edc_df.copy()
     saf = safety_df.copy()
 
-    edc["TERM_KEY"] = edc["AETERM"].astype(str).str.strip().str.upper()
-    saf["TERM_KEY"] = saf["AETERM"].astype(str).str.strip().str.upper()
+    edc["USUBJID"] = edc["USUBJID"].astype(str).str.strip()
+    saf["USUBJID"] = saf["USUBJID"].astype(str).str.strip()
+    edc["TERM_KEY"] = edc["AETERM"].fillna("").astype(str).str.strip().str.upper()
+    saf["TERM_KEY"] = saf["AETERM"].fillna("").astype(str).str.strip().str.upper()
 
     merged = pd.merge(
         edc,
@@ -86,4 +91,5 @@ def run_sae_reconciliation(edc_df: pd.DataFrame, safety_df: pd.DataFrame) -> pd.
                         "Action_Note": f"Reconcile {label} between EDC and Safety Database against source documentation.",
                     })
 
-    return pd.DataFrame(discrepancies)
+    return pd.DataFrame(discrepancies, columns=RECON_COLUMNS)
+    
