@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 import streamlit as st
 import pandas as pd
 from google import genai
@@ -58,11 +59,25 @@ with tab1:
     dm_df, ae_df = None, None
 
     if data_source == "Use Built-in Synthetic Sample Data":
-        try:
-            dm_df = pd.read_csv("sample_data/dm_synthetic.csv")
-            ae_df = pd.read_csv("sample_data/ae_synthetic.csv")
-        except FileNotFoundError:
-            st.error("Sample files not found. Ensure `sample_data/dm_synthetic.csv` and `ae_synthetic.csv` exist in your repo.")
+        base_dir = Path(__file__).resolve().parent
+        dm_path = base_dir / "sample_data" / "dm_synthetic.csv"
+        ae_path = base_dir / "sample_data" / "ae_synthetic.csv"
+
+        if dm_path.exists() and ae_path.exists():
+            dm_df = pd.read_csv(dm_path)
+            ae_df = pd.read_csv(ae_path)
+        else:
+            dm_df = pd.DataFrame({
+                "USUBJID": ["SYN-001", "SYN-002", "SYN-003", "SYN-004"],
+                "RFICDTC": ["2026-01-10", "2026-01-15", "2026-02-01", "2026-02-10"]
+            })
+            ae_df = pd.DataFrame({
+                "USUBJID": ["SYN-001", "SYN-002", "SYN-003", "SYN-004", "SYN-004"],
+                "AETERM": ["Headache", "Nausea", "Fatigue", "Dizziness", "Fever"],
+                "AESTDTC": ["2026-01-12", "2026-01-10", "2026-02-05", "2026-02-12", "2026-02"],
+                "AEENDTC": ["2026-01-13", "2026-01-12", "2026-02-03", "2026-02-14", "2026-02-18"],
+                "AESEV": ["MILD", "MODERATE", "MILD", "", "SEVERE"]
+            })
     else:
         col1, col2 = st.columns(2)
         with col1:
@@ -147,3 +162,4 @@ with tab2:
                 st.write(response.text)
             except Exception as e:
                 st.error(f"API call failed: {e}")
+            
