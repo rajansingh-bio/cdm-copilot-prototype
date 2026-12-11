@@ -25,12 +25,20 @@ def evaluate_site_kris(
     """
     df = site_df.copy()
 
-    # Guard against division by zero
+    numeric_cols = [
+        "Enrolled_Subjects",
+        "Open_Queries",
+        "Queries_Over_14_Days",
+        "Median_Entry_Lag_Days",
+    ]
+    for col in numeric_cols:
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
     enrolled = df["Enrolled_Subjects"].replace(0, pd.NA)
     open_q = df["Open_Queries"].replace(0, pd.NA)
 
-    df["Open_Queries_Per_Subject"] = (df["Open_Queries"] / enrolled).fillna(0).round(2)
-    df["Aged_Query_Pct"] = ((df["Queries_Over_14_Days"] / open_q) * 100).fillna(0).round(1)
+    df["Open_Queries_Per_Subject"] = pd.to_numeric(df["Open_Queries"] / enrolled, errors="coerce").fillna(0.0).round(2)
+    df["Aged_Query_Pct"] = pd.to_numeric((df["Queries_Over_14_Days"] / open_q) * 100, errors="coerce").fillna(0.0).round(1)
 
     breaches = []
     risk_levels = []
@@ -56,3 +64,4 @@ def evaluate_site_kris(
     df["Risk_Tier"] = risk_levels
     df["Triggered_KRIs"] = breaches
     return df
+    
