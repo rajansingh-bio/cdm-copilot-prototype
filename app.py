@@ -4,6 +4,8 @@ import streamlit as st
 import pandas as pd
 from google import genai
 from checks import run_edit_checks
+from sae_reconcile import get_synthetic_sae_data, run_sae_reconciliation
+from rbqm_kri import get_synthetic_kri_data, evaluate_site_kris
 
 st.set_page_config(page_title="Non-GxP CDM Co-Pilot", layout="wide")
 
@@ -42,15 +44,18 @@ def contains_basic_pii(df: pd.DataFrame) -> bool:
 with st.sidebar:
     st.header("Settings")
     api_key = st.text_input(
-        "Optional: Gemini API Key (for AI Re-Query Tab)",
+        "Optional: Gemini API Key (for Tab 2 AI Drafter)",
         type="password",
-        help="Required only if you use Tab 2 (AI Custom/Re-Query Drafter). Never stored permanently.",
+        help="Required only if you use Tab 2 (AI Non-Leading Query Drafter). Never stored permanently.",
     )
     model_name = st.text_input("Gemini Model", value="gemini-2.5-flash")
 
-tab1, tab2 = st.tabs(
-    ["1. Deterministic Edit Checks & Query Log", "2. AI Non-Leading Query Drafter"]
-)
+tab1, tab2, tab3, tab4 = st.tabs([
+    "1. SDTM Edit Checks",
+    "2. AI Query Drafter",
+    "3. SAE Reconciliation",
+    "4. RBQM Site KRIs",
+])
 
 # --- TAB 1: DETERMINISTIC ENGINE + HUMAN REVIEW ---
 with tab1:
@@ -59,6 +64,7 @@ with tab1:
         "Choose dataset source:",
         ["Use Built-in Synthetic Sample Data", "Upload Custom Synthetic CSVs"],
         horizontal=True,
+        key="tab1_source",
     )
 
     dm_df, ae_df, cm_df = None, None, None
@@ -73,61 +79,35 @@ with tab1:
             dm_df = pd.read_csv(dm_path)
             ae_df = pd.read_csv(ae_path)
         else:
-            dm_df = pd.DataFrame(
-                {
-                    "USUBJID": ["SYN-001", "SYN-002", "SYN-003", "SYN-004"],
-                    "RFICDTC": ["2026-01-10", "2026-01-15", "2026-02-01", "2026-02-10"],
-                }
-            )
-            ae_df = pd.DataFrame(
-                {
-                    "USUBJID": ["SYN-001", "SYN-002", "SYN-003", "SYN-004", "SYN-004"],
-                    "AETERM": ["Headache", "Nausea", "Fatigue", "Dizziness", "Fever"],
-                    "AESTDTC": [
-                        "2026-01-12",
-                        "2026-01-10",
-                        "2026-02-05",
-                        "2026-02-12",
-                        "2026-02",
-                    ],
-                    "AEENDTC": [
-                        "2026-01-13",
-                        "2026-01-12",
-                        "2026-02-03",
-                        "2026-02-14",
-                        "2026-02-18",
-                    ],
-                    "AESEV": ["MILD", "MODERATE", "MILD", "", "SEVERE"],
-                }
-            )
+            dm_df = pd.DataFrame({
+                "USUBJID": ["SYN-001", "SYN-002", "SYN-003", "SYN-004"],
+                "RFICDTC": ["2026-01-10", "2026-01-15", "2026-02-01", "2026-02-10"],
+            })
+            ae_df = pd.DataFrame({
+                "USUBJID": ["SYN-001", "SYN-002", "SYN-003", "SYN-004", "SYN-004"],
+                "AETERM": ["Headache", "Nausea", "Fatigue", "Dizziness", "Fever"],
+                "AESTDTC": ["2026-01-12", "2026-01-10", "2026-02-05", "2026-02-12", "2026-02"],
+                "AEENDTC": ["2026-01-13", "2026-01-12", "2026-02-03", "2026-02-14", "2026-02-18"],
+                "AESEV": ["MILD", "MODERATE", "MILD", "", "SEVERE"],
+            })
 
         if cm_path.exists():
             cm_df = pd.read_csv(cm_path)
         else:
-            cm_df = pd.DataFrame(
-                {
-                    "USUBJID": ["SYN-001", "SYN-002", "SYN-003"],
-                    "CMTRT": ["Paracetamol", "Ibuprofen", "Cetirizine"],
-                    "CMINDC": ["Headache", "Back Pain", "Allergy"],
-                    "CMSTDTC": ["2026-01-12", "2026-01-16", "2026-01-20"],
-                }
-            )
+            cm_df = pd.DataFrame({
+                "USUBJID": ["SYN-001", "SYN-002", "SYN-003"],
+                "CMTRT": ["Paracetamol", "Ibuprofen", "Cetirizine"],
+                "CMINDC": ["Headache", "Back Pain", "Allergy"],
+                "CMSTDTC": ["2026-01-12", "2026-01-16", "2026-01-20"],
+            })
     else:
         col1, col2, col3 = st.columns(3)
         with col1:
-            dm_file = st.file_uploader(
-                "Upload Synthetic DM.csv (needs USUBJID, RFICDTC)", type=["csv"]
-            )
+            dm_file = st.file_uploader("Upload Synthetic DM.csv", type=["csv"])
         with col2:
-            ae_file = st.file_uploader(
-                "Upload Synthetic AE.csv (needs USUBJID, AETERM, AESTDTC, AEENDTC, AESEV)",
-                type=["csv"],
-            )
+            ae_file = st.file_uploader("Upload Synthetic AE.csv", type=["csv"])
         with col3:
-            cm_file = st.file_uploader(
-                "Optional: Upload Synthetic CM.csv (needs USUBJID, CMTRT, CMINDC, CMSTDTC)",
-                type=["csv"],
-            )
+            cm_file = st.file_uploader("Optional: Upload Synthetic CM.csv", type=["csv"])
 
         if dm_file and ae_file:
             dm_df = pd.read_csv(dm_file)
@@ -141,9 +121,7 @@ with tab1:
             pii_detected = pii_detected or contains_basic_pii(cm_df)
 
         if pii_detected:
-            st.error(
-                "Upload blocked: Possible email address or phone number detected. Use anonymized synthetic data only."
-            )
+            st.error("Upload blocked: Possible email address or phone number detected. Use anonymized synthetic data only.")
             st.stop()
 
         with st.expander("Preview Loaded Synthetic Data"):
@@ -164,9 +142,7 @@ with tab1:
         if flags_df.empty:
             st.success("No discrepancies flagged by the active edit checks.")
         else:
-            st.write(
-                f"**{len(flags_df)} discrepancies flagged.** Review, edit text if needed, and select queries to approve:"
-            )
+            st.write(f"**{len(flags_df)} discrepancies flagged.** Review, edit text if needed, and select queries to approve:")
             flags_df.insert(0, "Approve", True)
 
             edited_df = st.data_editor(
@@ -176,9 +152,7 @@ with tab1:
                 disabled=["Check_ID", "Domain", "USUBJID", "Record", "Discrepancy"],
             )
 
-            approved_df = edited_df[edited_df["Approve"] == True].drop(
-                columns=["Approve"]
-            )
+            approved_df = edited_df[edited_df["Approve"] == True].drop(columns=["Approve"])
 
             st.download_button(
                 label=f"Download Approved Query Log ({len(approved_df)} queries)",
@@ -190,23 +164,17 @@ with tab1:
 # --- TAB 2: OPTIONAL AI RE-QUERY DRAFTER ---
 with tab2:
     st.subheader("Assistive Non-Leading Query / Re-Query Drafter")
-    st.caption(
-        "Use this for complex cross-domain discrepancies or inadequate site responses. Use anonymized placeholders only."
-    )
+    st.caption("Use this for complex cross-domain discrepancies or inadequate site responses. Use anonymized placeholders only.")
 
     discrepancy_input = st.text_area(
         "Describe the discrepancy or previous site response (NO real Subject IDs or PHI):",
         placeholder="Example: Concomitant medication Paracetamol (start 2026-02-10) has indication 'Headache', but no Adverse Event or Medical History entry for Headache exists.",
     )
-    char_limit = st.number_input(
-        "Target character limit", min_value=100, max_value=500, value=250, step=25
-    )
+    char_limit = st.number_input("Target character limit", min_value=100, max_value=500, value=250, step=25)
 
     if st.button("Draft Non-Leading Query"):
         if not api_key:
-            st.warning(
-                "Please enter a Gemini API key in the left sidebar to run the AI drafter."
-            )
+            st.warning("Please enter a Gemini API key in the left sidebar to run the AI drafter.")
         elif not discrepancy_input.strip():
             st.warning("Please enter a discrepancy description first.")
         else:
@@ -229,4 +197,97 @@ with tab2:
                 st.write(response.text)
             except Exception as e:
                 st.error(f"API call failed: {e}")
-                
+
+# --- TAB 3: AUTOMATED EDC vs. SAFETY SAE RECONCILIATION ---
+with tab3:
+    st.subheader("Automated EDC vs. Safety Database SAE Reconciliation")
+    sae_source = st.radio(
+        "Choose SAE dataset source:",
+        ["Use Built-in Synthetic SAE Extracts", "Upload Custom Synthetic EDC & Safety CSVs"],
+        horizontal=True,
+        key="tab3_source",
+    )
+
+    edc_sae_df, safety_sae_df = None, None
+
+    if sae_source == "Use Built-in Synthetic SAE Extracts":
+        edc_sae_df, safety_sae_df = get_synthetic_sae_data()
+    else:
+        sc1, sc2 = st.columns(2)
+        with sc1:
+            edc_file = st.file_uploader("Upload Synthetic EDC_SAE.csv (USUBJID, AETERM, AESTDTC, AESEV, AEOUT)", type=["csv"])
+        with sc2:
+            saf_file = st.file_uploader("Upload Synthetic Safety_SAE.csv (USUBJID, AETERM, AESTDTC, AESEV, AEOUT)", type=["csv"])
+        if edc_file and saf_file:
+            edc_sae_df = pd.read_csv(edc_file)
+            safety_sae_df = pd.read_csv(saf_file)
+
+    if edc_sae_df is not None and safety_sae_df is not None:
+        if contains_basic_pii(edc_sae_df) or contains_basic_pii(safety_sae_df):
+            st.error("Upload blocked: Possible email address or phone number detected.")
+            st.stop()
+
+        with st.expander("Preview EDC & Safety SAE Extracts"):
+            c1, c2 = st.columns(2)
+            c1.write("**EDC SAE Extract**")
+            c1.dataframe(edc_sae_df, use_container_width=True)
+            c2.write("**Safety Database Extract**")
+            c2.dataframe(safety_sae_df, use_container_width=True)
+
+        recon_df = run_sae_reconciliation(edc_sae_df, safety_sae_df)
+        if recon_df.empty:
+            st.success("Zero discrepancies found between EDC and Safety Database extracts.")
+        else:
+            st.write(f"**{len(recon_df)} SAE reconciliation discrepancies identified:**")
+            st.dataframe(recon_df, use_container_width=True)
+            st.download_button(
+                label="Download SAE Reconciliation Log (CSV)",
+                data=recon_df.to_csv(index=False).encode("utf-8"),
+                file_name="sae_reconciliation_log.csv",
+                mime="text/csv",
+            )
+
+# --- TAB 4: RBQM SITE KRI TRACKER ---
+with tab4:
+    st.subheader("Risk-Based Quality Management (RBQM) — Site KRI Tracker")
+    kri_source = st.radio(
+        "Choose site metrics source:",
+        ["Use Built-in Synthetic Site Metrics", "Upload Custom Synthetic Site Metrics CSV"],
+        horizontal=True,
+        key="tab4_source",
+    )
+
+    site_df = None
+    if kri_source == "Use Built-in Synthetic Site Metrics":
+        site_df = get_synthetic_kri_data()
+    else:
+        kri_file = st.file_uploader(
+            "Upload Site Metrics CSV (SITEID, Enrolled_Subjects, Open_Queries, Queries_Over_14_Days, Median_Entry_Lag_Days, Protocol_Deviations)",
+            type=["csv"],
+        )
+        if kri_file:
+            site_df = pd.read_csv(kri_file)
+
+    if site_df is not None:
+        if contains_basic_pii(site_df):
+            st.error("Upload blocked: Possible email address or phone number detected.")
+            st.stop()
+
+        kc1, kc2, kc3 = st.columns(3)
+        with kc1:
+            q_rate_t = st.number_input("Max Open Queries / Subject", min_value=0.1, max_value=10.0, value=1.5, step=0.1)
+        with kc2:
+            aging_t = st.number_input("Max Aged Queries >14d (%)", min_value=5.0, max_value=100.0, value=30.0, step=5.0)
+        with kc3:
+            lag_t = st.number_input("Max Data Entry Lag (Days)", min_value=1.0, max_value=30.0, value=5.0, step=0.5)
+
+        kri_results = evaluate_site_kris(site_df, q_rate_t, aging_t, lag_t)
+        st.dataframe(kri_results, use_container_width=True)
+
+        st.download_button(
+            label="Download Site KRI Risk Report (CSV)",
+            data=kri_results.to_csv(index=False).encode("utf-8"),
+            file_name="rbqm_site_kri_report.csv",
+            mime="text/csv",
+        )
+        
