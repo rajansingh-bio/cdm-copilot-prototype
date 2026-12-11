@@ -41,29 +41,26 @@ def contains_basic_pii(df: pd.DataFrame) -> bool:
     return False
 
 
-# Sidebar Configuration (Supports BYOK or Owner PIN via st.secrets)
+# Sidebar Configuration (Automatically loads GEMINI_API_KEY from Streamlit Secrets)
 with st.sidebar:
     st.header("Settings")
-    raw_input = st.text_input(
-        "Gemini API Key or Owner PIN (for Tab 2)",
-        type="password",
-        help="Enter your own Gemini API key, or enter the owner PIN if authorized.",
-    ).strip()
-
     try:
-        owner_pin = str(st.secrets.get("OWNER_PIN", "")).strip()
         secret_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     except Exception:
-        owner_pin = ""
         secret_key = ""
 
-    if raw_input and owner_pin and hmac.compare_digest(raw_input, owner_pin):
-        api_key = secret_key
-        st.caption("Owner PIN verified.")
-    else:
-        api_key = raw_input
+    custom_key = st.text_input(
+        "Override Gemini API Key (Optional)",
+        type="password",
+        help="Leave blank to use the built-in app key, or paste your own Gemini API key.",
+    ).strip()
 
-        model_name = st.text_input("Gemini Model", value="gemini-3.5-flash-lite").strip()
+    api_key = custom_key if custom_key else secret_key
+    if api_key:
+        st.caption("Gemini API key loaded and ready.")
+
+    model_name = st.text_input("Gemini Model", value="gemini-3.5-flash-lite").strip()
+    
         
 
 tab1, tab2, tab3, tab4 = st.tabs([
