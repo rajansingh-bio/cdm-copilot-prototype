@@ -24,4 +24,17 @@ A portable, browser-based Clinical Data Management (CDM) workbench built with Py
 4. **Risk-Based Quality Management (RBQM) — Site KRI Tracker:**
    - Evaluates site-level Key Risk Indicators (open queries per subject, aged queries >14 days, and median data entry lag) against configurable thresholds to classify sites into **Green**, **Amber**, or **Red** risk tiers.
 5. **Automated UAT Execution Log:**
-   - Runs a 7-case Trigger vs. Clean User Acceptance Testing suite (`uat_runner.py`) against `checks.py
+   - Runs a 7-case Trigger vs. Clean User Acceptance Testing suite (`uat_runner.py`) against `checks.py` and exports a timestamped `uat_execution_log.csv`.
+
+---
+
+## Repository Structure
+
+```text
+cdm-copilot-prototype/
+├── app.py
+├── checks.py
+├── sae_reconcile.py
+├── rbqm_kri.py
+├── uat_runner.py
+└── requirements.txt
